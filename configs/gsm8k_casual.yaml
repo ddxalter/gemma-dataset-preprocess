@@ -1,0 +1,24 @@
+# Preset batch config for openai/gsm8k (casual Japanese style)
+# Prototype/debug with E2B (default), override with `--model e4b` for prompt tuning / production.
+dataset: gsm8k
+dataset_config: main
+split: train
+style: casual_ja
+output_dir: outputs/gsm8k_train_casual_ja
+resume: true
+save_raw: false
+
+generation:
+  model: e2b
+  max_tokens: 1024
+  temperature: 0.2
+  top_p: 0.9
+  repetition_penalty: 1.05
+  batch_size: 4
+  prefill_batch_size: 4
+  prefill_step_size: 1024
+  enable_thinking: false
+  seed: 42
+  max_retries: 2
+  retry_temperature_step: 0.15
+  clear_cache_every: 8

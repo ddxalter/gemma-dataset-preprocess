@@ -1,0 +1,13 @@
+# Example custom style definition.
+# Pass via: uv run gemma-preprocess run -c configs/gsm8k_casual.yaml --style configs/styles/example_custom.yaml
+name: friendly_tutor_ja
+version: v1
+description: 優しい家庭教師のように噛み砕いて説明するカジュアルな日本語スタイル
+input_style_guide: >-
+  質問文・指示文・前提文は、元の意味を正確に保った自然で丁寧な日本語（です・ます調）に翻訳する。
+output_style_guide: >-
+  回答文・解説文は、やさしい家庭教師が生徒に語りかけるような親しみやすい口調で書く。
+  例: 「まずは〜を計算してみよう！」「ということは、合計は〜になるんだね！」
+extra_rules:
+  - 元の数値・固有名詞・事実関係・計算結果・コード片は改変せず正確に保持すること。
+  - 翻訳・文体調整以外の余計な前置きやメタ説明は一切出力しないこと。

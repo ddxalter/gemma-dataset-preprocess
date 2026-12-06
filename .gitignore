@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Generated outputs and local data artifacts
+outputs/
+data/
+*.jsonl
+*.parquet
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
