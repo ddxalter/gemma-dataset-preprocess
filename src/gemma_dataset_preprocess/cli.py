@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import webbrowser
 from pathlib import Path
 from typing import Literal
 
@@ -298,6 +300,98 @@ def stats_command(
         console.print(Panel(meta_path.read_text(encoding="utf-8").strip(), title="run_meta.json"))
     else:
         console.print("[yellow]No run_meta.json found.[/yellow]")
+
+
+@app.command("handcraft")
+def handcraft_command(
+    host: str = typer.Option("127.0.0.1", "--host", help="Host interface to bind."),
+    port: int = typer.Option(8765, "--port", "-p", help="Port for the local browser tool."),
+    output_dir: Path = typer.Option(
+        Path("outputs/handcrafted"),
+        "--output-dir",
+        "-o",
+        help="Directory to save submitted handcrafted example batches and seed logs.",
+    ),
+    dataset: str = typer.Option(
+        "gsm8k",
+        "--dataset",
+        "-d",
+        help="Default dataset ('gsm8k', 'dolly15k', or local .jsonl path).",
+    ),
+    dataset_config: str | None = typer.Option(
+        None, "--dataset-config", help="Default HF dataset config (e.g. 'main' for gsm8k)."
+    ),
+    split: str = typer.Option("train", "--split", help="Default dataset split."),
+    style: str = typer.Option("casual_ja", "--style", "-s", help="Default style preset."),
+    model: str = typer.Option(
+        "e2b", "--model", "-m", help="Default Gemma model preset for quick translation ('e2b' or 'e4b')."
+    ),
+    open_browser: bool = typer.Option(
+        True, "--open/--no-open", help="Automatically open the tool in your default web browser."
+    ),
+    mock_engine: bool = typer.Option(
+        False,
+        "--mock-engine",
+        help="Use a fast mock translation engine instead of loading MLX weights (for UI dry-runs).",
+    ),
+    verbose: bool = typer.Option(False, "--verbose", help="Log HTTP requests to stderr."),
+) -> None:
+    """Launch the local browser UI for creating human handcrafted examples."""
+    from gemma_dataset_preprocess.handcraft import QuickTranslator, create_mock_handcraft_engine
+    from gemma_dataset_preprocess.web_server import HandcraftAppContext, create_handcraft_server
+
+    translator = (
+        QuickTranslator(
+            engine_factory=lambda cfg: create_mock_handcraft_engine(cfg.resolved_model),
+            default_model=model,
+        )
+        if mock_engine
+        else QuickTranslator(default_model=model)
+    )
+
+    context = HandcraftAppContext(
+        output_dir=output_dir,
+        default_dataset=dataset,
+        default_dataset_config=dataset_config,
+        default_split=split,
+        default_style=style,
+        default_model=model,
+        translator=translator,
+        verbose=verbose,
+    )
+
+    server = create_handcraft_server(host, port, context=context)
+    actual_host, actual_port = server.server_address[:2]
+    url = f"http://{actual_host}:{actual_port}"
+
+    info_table = Table(show_header=False, box=None)
+    info_table.add_row("URL", f"[bold cyan]{url}[/bold cyan]")
+    info_table.add_row("Default Dataset", f"{resolve_dataset_name(dataset)} (split={split})")
+    info_table.add_row(
+        "Gemma Assist Model",
+        f"{resolve_model_id(model)}{' [mock]' if mock_engine else ' (lazy load)'}",
+    )
+    info_table.add_row("Default Style", style)
+    info_table.add_row("Output Directory", str(output_dir))
+    console.print(
+        Panel(
+            info_table,
+            title="Gemma Handcraft Studio",
+            subtitle="Press Ctrl+C to stop",
+            border_style="cyan",
+        )
+    )
+
+    if open_browser:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Stopping Gemma Handcraft Studio...[/yellow]")
+    finally:
+        server.server_close()
+        translator.unload()
 
 
 __all__ = ["app", "resolve_dataset_name", "resolve_model_id"]

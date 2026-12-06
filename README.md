@@ -20,6 +20,11 @@ Apple Silicon（MLX）上の Gemma 4 を使って、英語データセットを�
   - 失敗時はエラー内容をフィードバックして自動リトライし、それでも失敗したレコードは `errors.jsonl` へ分離（後から `retry-failed` で再実行可能）
 - **確認・エクスポート**:
   - `inspect` で原文と翻訳結果を並べて確認、`export` で重複排除済みのクリーンな JSONL / Parquet を出力
+- **Human Handcrafted Example 作成ブラウザツール (`handcraft`)**:
+  - データセット（`openai/gsm8k` / `databricks/databricks-dolly-15k` / ローカル `.jsonl`）から複数例をピックアップし、**左に原文・右に改変エディタ**を並べて作成
+  - **ID 指定**（整数 ID・範囲 `0-4`・`record_id`）に加え、**Seed 値保存付きランダム ID 発行**（`sparse_fisher_yates_v1`）でサンプル抽出の完全な再現性を確保
+  - 各カード・未入力一括の **Gemma 4 簡易翻訳ボタン**（`e2b` / `e4b` 切替・遅延ロード・メモリ解放対応）とリアルタイム品質チェック
+  - **Submit** でバッチ JSON・`handcrafted.jsonl`・`sessions.jsonl`（Seed 履歴）を保存し、保存履歴から再読込・同一 Seed 再抽出が可能
 
 ## セットアップ
 
@@ -90,11 +95,34 @@ uv run gemma-preprocess export outputs/dolly15k_train_e4b outputs/dolly15k_ja_ca
 
 ### 5. 文体スタイルのカスタマイズ
 
-組み込みスタイルは `casual_ja`（[style_example.md](style_example.md) 準拠）と `polite_ja` があります。独自の文体を試す場合は [configs/styles/example_custom.yaml](configs/styles/example_custom.yaml) をコピーして編集し、`--style` にパスを渡します。
+組み込みスタイルは `casual_ja`（[notes/style_example.md](notes/style_example.md) 準拠）と `polite_ja` があります。独自の文体を試す場合は [configs/styles/example_custom.yaml](configs/styles/example_custom.yaml) をコピーして編集し、`--style` にパスを渡します。
 
 ```bash
 uv run gemma-preprocess run -c configs/gsm8k_casual.yaml --style configs/styles/example_custom.yaml --limit 10
 ```
+
+### 6. Human Handcrafted Example 作成ツール（ブラウザ UI）
+
+プロンプト調整用の few-shot 例やゴールドサンプルを人間が作成するためのローカルブラウザツールを起動できます。
+
+```bash
+# デフォルト起動（http://127.0.0.1:8765 を自動で開きます）
+uv run gemma-preprocess handcraft
+
+# 出力先・モデル・ポートを指定して起動
+uv run gemma-preprocess handcraft --port 8765 --model e2b --style casual_ja --output-dir outputs/handcrafted
+```
+
+主なワークフロー:
+1. **データセット選択**: `openai/gsm8k`（`main` / `socratic`、`train` / `test`）、`databricks/databricks-dolly-15k`（カテゴリ絞り込み可）、またはローカル `.jsonl` を選択します。
+2. **サンプル抽出**:
+   - **ランダム ID 発行**: `Seed値` と `件数` を指定して「ランダムID発行して読込」を押すと、決定論的アルゴリズム（`sparse_fisher_yates_v1`）で複数例を抽出します。同じ条件・同じ Seed 値なら何度でも同一 ID 列が再現されます。
+   - **ID 指定**: `0, 5, 42` / `0-4` / `gsm8k:main:train:000042` のように直接指定してピックアップできます。
+3. **左右対比編集 & Gemma 簡易翻訳**: バッチ全体の説明・方針 (`Description`) と各サンプルごとのメモを記入でき、左側に原文、右側に改変エディタが並びます。各カードの「Gemma簡易翻訳」または「未入力を一括翻訳」で Gemma 4（E2B / E4B）の下書きを生成し、手作業で文体を磨けます（モデルは初回翻訳時に遅延ロードされ、ヘッダーの「メモリ解放」でいつでも解放できます）。
+4. **Submit（保存）**: 「Submit（保存）」を押すと、全体 `description`・Seed 値・抽出モード・ID 一覧とともに以下が保存されます。
+   - `<output-dir>/batches/<submission_id>_<batch_name>.json`（再現性メタデータ付きバッチ JSON）
+   - `<output-dir>/handcrafted.jsonl`（全提出サンプルの追記 JSONL）
+   - `<output-dir>/sessions.jsonl`（提出履歴ログ・UI の「保存履歴」から再読込や「同じSeedで再抽出」が可能）
 
 ## ディレクトリ構成
 
@@ -107,17 +135,21 @@ uv run gemma-preprocess run -c configs/gsm8k_casual.yaml --style configs/styles/
 │   ├── dolly15k_casual.yaml
 │   └── styles/example_custom.yaml
 ├── src/gemma_dataset_preprocess/
-│   ├── cli.py          # Typer CLI (run / retry-failed / inspect / export / stats / list-presets)
+│   ├── cli.py          # Typer CLI (run / retry-failed / inspect / export / stats / list-presets / handcraft)
 │   ├── datasets.py     # GSM8K / Dolly-15k / ローカルJSONLローダー
 │   ├── engine.py       # MLX (mlx-lm) 推論エンジン・テスト用モックエンジン
 │   ├── exporter.py     # JSONL / Parquet エクスポーター
+│   ├── handcraft.py    # Handcrafted Example の抽出(Seed再現)・簡易翻訳・保存サービス
 │   ├── models.py       # Pydantic スキーマ・プリセット定義
 │   ├── parser.py       # 思考ブロック除去・XMLタグパーサー
 │   ├── prompts.py      # プロンプト・文体プリセット管理
 │   ├── runner.py       # チェックポイント・リトライ付きバッチランナー
-│   └── validators.py   # 品質・整合性バリデータ
+│   ├── validators.py   # 品質・整合性バリデータ
+│   ├── web_server.py   # Handcraft Studio 用ローカル HTTP サーバー & JSON API
+│   └── web/            # ブラウザ UI (index.html / styles.css / app.js)
 └── tests/
     ├── test_datasets_and_parser.py
+    ├── test_handcraft_and_server.py
     └── test_runner_and_exporter.py
 ```
 

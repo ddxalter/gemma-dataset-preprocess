@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemma Handcraft Studio — サンプル作成ツール</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">G4</div>
+        <div>
+          <h1 class="brand-title">Gemma Handcraft Studio</h1>
+          <p class="brand-subtitle">データセット原文と改変を並べて Human Handcrafted Example を作成</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div id="engine-status-pill" class="status-pill status-idle" title="Gemma 4 MLX エンジンの状態">
+          <span class="status-dot"></span>
+          <span id="engine-status-text">Gemma 未読込</span>
+        </div>
+        <button id="btn-unload-model" class="btn btn-ghost btn-sm hidden" type="button" title="ロード済みモデルを解放してメモリを節約">
+          メモリ解放
+        </button>
+        <button id="btn-toggle-history" class="btn btn-secondary btn-sm" type="button">
+          保存履歴 <span id="history-count-badge" class="badge">0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Control Panel -->
+    <section class="control-panel" aria-label="データセット選択とサンプル抽出">
+      <!-- Row 1: Dataset & Style Selection -->
+      <div class="control-grid control-grid-dataset">
+        <div class="field-group">
+          <label for="select-dataset">データセット</label>
+          <select id="select-dataset"></select>
+        </div>
+
+        <div id="group-local-path" class="field-group hidden">
+          <label for="input-local-path">ローカル JSONL パス</label>
+          <input id="input-local-path" type="text" placeholder="例: data/sample.jsonl" />
+        </div>
+
+        <div id="group-dataset-config" class="field-group">
+          <label for="select-config">設定 (Config)</label>
+          <select id="select-config"></select>
+        </div>
+
+        <div class="field-group">
+          <label for="select-split">スプリット</label>
+          <select id="select-split"></select>
+        </div>
+
+        <div id="group-category" class="field-group hidden">
+          <label for="select-category">カテゴリ (任意)</label>
+          <select id="select-category">
+            <option value="">すべて</option>
+          </select>
+        </div>
+
+        <div class="field-group field-group-info">
+          <label>データセット情報</label>
+          <div id="dataset-info-box" class="info-chip">読込待機中…</div>
+        </div>
+      </div>
+
+      <div class="panel-divider"></div>
+
+      <!-- Row 2: Reproducible Random ID Sampling & Manual ID Lookup -->
+      <div class="sampling-row">
+        <div class="sampling-block sampling-random">
+          <div class="block-label">ランダムID発行（Seed保存で再現可能）</div>
+          <div class="inline-controls">
+            <div class="field-group compact">
+              <label for="input-seed">Seed値</label>
+              <div class="input-with-btn">
+                <input id="input-seed" type="number" value="42" step="1" />
+                <button id="btn-roll-seed" class="btn btn-ghost btn-sm" type="button" title="新しいランダムSeed値を生成">
+                  🎲 生成
+                </button>
+              </div>
+            </div>
+            <div class="field-group compact">
+              <label for="input-count">件数</label>
+              <input id="input-count" type="number" value="5" min="1" max="100" />
+            </div>
+            <button id="btn-sample-random" class="btn btn-primary" type="button">
+              ランダムID発行して読込
+            </button>
+          </div>
+        </div>
+
+        <div class="sampling-block sampling-manual">
+          <div class="block-label">ID指定ピックアップ（整数ID・範囲・record_id 対応）</div>
+          <div class="inline-controls">
+            <input
+              id="input-ids"
+              class="ids-input"
+              type="text"
+              placeholder="例: 0, 5, 42 または 0-4 または gsm8k:main:train:000042"
+            />
+            <button id="btn-fetch-ids" class="btn btn-secondary" type="button">
+              ID指定で読込
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-divider"></div>
+
+      <!-- Row 3: Gemma Assist Bar & Current Reproducibility State -->
+      <div class="assist-row">
+        <div class="assist-controls">
+          <span class="assist-title">Gemma 簡易翻訳アシスト</span>
+          <select id="select-model" aria-label="Gemmaモデル選択"></select>
+          <select id="select-style" aria-label="文体スタイル選択"></select>
+          <button id="btn-translate-empty" class="btn btn-accent btn-sm" type="button" disabled>
+            ✨ 未入力を一括翻訳
+          </button>
+        </div>
+
+        <div id="sampling-provenance" class="provenance-strip hidden">
+          <span id="prov-mode-badge" class="pill pill-mode"></span>
+          <span id="prov-seed-badge" class="pill pill-seed"></span>
+          <span id="prov-count-badge" class="pill pill-neutral"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Jump Navigator Bar -->
+    <nav id="card-nav" class="card-nav hidden" aria-label="ピックアップ例の移動"></nav>
+
+    <!-- Success / Alert Banner Area -->
+    <div id="banner-area" class="banner-area"></div>
+
+    <!-- Main Examples Workspace -->
+    <main id="workspace" class="workspace">
+      <div id="empty-state" class="empty-state">
+        <div class="empty-state-icon" aria-hidden="true">✍️</div>
+        <h2>データセットから複数例をピックアップして作成を始めましょう</h2>
+        <p>
+          上のパネルからデータセットを選び、<strong>Seed値付きランダムID発行</strong> または
+          <strong>ID直接指定</strong> で原文を読み込みます。左に原文、右に改変エディタが並び、
+          Gemma 4 による簡易翻訳を下書きとして使うこともできます。
+        </p>
+        <div class="empty-state-actions">
+          <button id="btn-quick-random" class="btn btn-primary" type="button">
+            ランダム5件を抽出して開始 (Seed: 42)
+          </button>
+          <button id="btn-quick-first3" class="btn btn-secondary" type="button">
+            先頭3件 (ID: 0-2) を読み込む
+          </button>
+        </div>
+      </div>
+
+      <section id="batch-description-card" class="batch-description-card hidden" aria-label="全体の説明">
+        <div class="batch-description-head">
+          <label for="input-batch-description">全体の説明・方針 (Description)</label>
+          <span id="batch-description-count" class="char-count">0 文字</span>
+        </div>
+        <textarea
+          id="input-batch-description"
+          class="batch-description-textarea"
+          rows="2"
+          placeholder="このバッチ全体に共通する文体方針・狙い・ルールなどを記入（任意）。例: 質問は自然なです・ます調、回答は親しみやすいカジュアルな会話調で統一。"
+        ></textarea>
+      </section>
+
+      <div id="examples-list" class="examples-list"></div>
+    </main>
+
+    <!-- Sticky Bottom Submit Bar -->
+    <footer id="submit-bar" class="submit-bar hidden">
+      <div class="submit-bar-left">
+        <div class="batch-name-group">
+          <label for="input-batch-name">バッチ名</label>
+          <input id="input-batch-name" type="text" placeholder="自動生成（例: gsm8k_train_seed42）" />
+        </div>
+        <div id="submit-stats" class="submit-stats"></div>
+      </div>
+
+      <div class="submit-bar-right">
+        <span id="draft-saved-indicator" class="draft-indicator"></span>
+        <button id="btn-copy-markdown" class="btn btn-ghost btn-sm" type="button" title="Markdown形式でクリップボードにコピー">
+          Markdownコピー
+        </button>
+        <button id="btn-download-json" class="btn btn-ghost btn-sm" type="button" title="現在の内容をJSONでダウンロード">
+          JSON出力
+        </button>
+        <button id="btn-submit" class="btn btn-submit" type="button">
+          Submit（保存）
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- History Drawer -->
+  <div id="history-overlay" class="drawer-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="history-title">
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div>
+          <h2 id="history-title">保存履歴（Submitted Batches）</h2>
+          <p id="history-output-dir" class="drawer-subtitle"></p>
+        </div>
+        <button id="btn-close-history" class="btn btn-ghost btn-sm" type="button" aria-label="閉じる">✕</button>
+      </div>
+      <div id="history-list" class="drawer-body"></div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <h3 id="modal-title">確認</h3>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-actions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/static/app.js" type="module"></script>
+</body>
+</html>
